@@ -1,0 +1,137 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: benchpass
+      POSTGRES_DB: benchdb
+    volumes:
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bench -d benchdb"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    networks:
+      - bench_net
+
+  laravel-rust:
+    image: debian:trixie-slim
+    working_dir: /app
+    volumes:
+      - ./bin/laravel-rust:/app/laravel-rust:ro
+      - ./laravel-rust/public:/app/public:ro
+      - ./laravel-rust/resources:/app/resources:ro
+      - rust_storage:/app/storage
+    environment:
+      APP_NAME: LaravelRustBench
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      APP_URL: http://laravel-rust:8000
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: error
+      DB_CONNECTION: postgres
+      DATABASE_URL: postgres://bench:benchpass@db:5432/benchdb
+      DB_MAX_CONNECTIONS: "32"
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["/app/laravel-rust"]
+    networks:
+      - bench_net
+
+  laravel-go:
+    image: debian:trixie-slim
+    working_dir: /app
+    volumes:
+      - ./bin/laravel-go:/app/laravel-go:ro
+      - ./laravel-go/public:/app/public:ro
+      - ./laravel-go/resources:/app/resources:ro
+      - go_storage:/app/storage
+    environment:
+      APP_NAME: LaravelGoBench
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      APP_URL: http://laravel-go:8000
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: error
+      DATABASE_URL: postgres://bench:benchpass@db:5432/benchdb
+      DB_MAX_CONNECTIONS: "32"
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["/app/laravel-go"]
+    networks:
+      - bench_net
+
+  laravel-php-fpm:
+    build:
+      context: ./laravel-php
+    volumes:
+      - ./laravel-php:/var/www/html
+      - php_storage:/var/www/html/storage
+      - php_bootstrap_cache:/var/www/html/bootstrap/cache
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: benchdb
+      DB_USERNAME: bench
+      DB_PASSWORD: benchpass
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - bench_net
+
+  laravel-php-web:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./laravel-php/public:/var/www/html/public:ro
+    depends_on:
+      - laravel-php-fpm
+    networks:
+      - bench_net
+
+  bench:
+    image: debian:trixie-slim
+    working_dir: /work
+    volumes:
+      - ./bin/bench-runner:/work/bench-runner:ro
+    depends_on:
+      - laravel-rust
+      - laravel-go
+      - laravel-php-web
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["/work/bench-runner"]
+    networks:
+      - bench_net
+
+volumes:
+  rust_storage:
+  go_storage:
+  php_storage:
+  php_bootstrap_cache:
+
+networks:
+  bench_net:
+    internal: true

@@ -1,0 +1,10 @@
+bin/
+laravel-php/vendor/
+laravel-php/composer.lock
+laravel-php/storage/
+laravel-php/bootstrap/cache/
+laravel-rust/target/
+laravel-rust/node_modules/
+laravel-go/node_modules/
+.env
+.env.*
